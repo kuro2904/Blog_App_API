@@ -1,34 +1,85 @@
-# Getting Started
+# Blog App API
 
-### Reference Documentation
-For further reference, please consider the following sections:
+REST API for a small social blogging app, built with Spring Boot. Users register and sign in with JWT, write posts with images, choose who can see each post, and browse a paginated, searchable feed. Images are stored on Amazon S3.
 
-* [Official Apache Maven documentation](https://maven.apache.org/guides/index.html)
-* [Spring Boot Maven Plugin Reference Guide](https://docs.spring.io/spring-boot/3.4.6/maven-plugin)
-* [Create an OCI image](https://docs.spring.io/spring-boot/3.4.6/maven-plugin/build-image.html)
-* [Spring Web](https://docs.spring.io/spring-boot/3.4.6/reference/web/servlet.html)
-* [Spring Data JPA](https://docs.spring.io/spring-boot/3.4.6/reference/data/sql.html#data.sql.jpa-and-spring-data)
-* [Validation](https://docs.spring.io/spring-boot/3.4.6/reference/io/validation.html)
-* [Spring Security](https://docs.spring.io/spring-boot/3.4.6/reference/web/spring-security.html)
-* [OAuth2 Resource Server](https://docs.spring.io/spring-boot/3.4.6/reference/web/spring-security.html#web.security.oauth2.server)
+Side project built while studying at Saigon Technology University.
 
-### Guides
-The following guides illustrate how to use some features concretely:
+## Tech stack
 
-* [Building a RESTful Web Service](https://spring.io/guides/gs/rest-service/)
-* [Serving Web Content with Spring MVC](https://spring.io/guides/gs/serving-web-content/)
-* [Building REST services with Spring](https://spring.io/guides/tutorials/rest/)
-* [Accessing Data with JPA](https://spring.io/guides/gs/accessing-data-jpa/)
-* [Validation](https://spring.io/guides/gs/validating-form-input/)
-* [Securing a Web Application](https://spring.io/guides/gs/securing-web/)
-* [Spring Boot and OAuth2](https://spring.io/guides/tutorials/spring-boot-oauth2/)
-* [Authenticating a User with LDAP](https://spring.io/guides/gs/authenticating-ldap/)
-* [Accessing data with MySQL](https://spring.io/guides/gs/accessing-data-mysql/)
+- Java 17, Spring Boot 3.4
+- Spring Web, Spring Data JPA (Hibernate), Bean Validation
+- Spring Security as an OAuth2 resource server: stateless JWT (HS256, Nimbus), BCrypt password hashing
+- MySQL
+- AWS SDK v2 for S3 image uploads
+- Lombok, Maven
 
-### Maven Parent overrides
+## Features
 
-Due to Maven's design, elements are inherited from the parent POM to the project POM.
-While most of the inheritance is fine, it also inherits unwanted elements like `<license>` and `<developers>` from the parent.
-To prevent this, the project POM contains empty overrides for these elements.
-If you manually switch to a different parent and actually want the inheritance, you need to remove those overrides.
+- **Authentication:** register and log in; both return a signed JWT. Every other endpoint needs `Authorization: Bearer <token>`.
+- **Posts:** create a post with text and several images in one multipart request; images go to S3.
+- **Visibility:** each post is `PUBLIC`, `FRIENDS` or `PRIVATE`. On a user's page, the author sees all of their own posts, while other users see only public and friends-only posts.
+- **Feed and search:** paginated feed with sorting and keyword search on post content; paginated search for users by full name.
+- **Error handling:** a global exception handler returns consistent JSON errors (validation failures, duplicate accounts, authentication errors), plus a custom entry point for 401 responses.
+- **Data model:** users, posts, nested comments, reactions (like, dislike, angry, laugh) and follow relationships, with JPA auditing for created/updated timestamps. Comments, reactions and follows are modelled but do not have endpoints yet.
 
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/auth/register` | Create an account, returns a JWT |
+| POST | `/auth/login` | Log in, returns a JWT |
+| GET | `/blogs?pageNum=0&pageSize=5&sortField=createdAt&sortDirection=desc&searchText=` | Feed, paginated and searchable |
+| POST | `/blogs` (multipart: `content`, `visibilityScope`, `images[]`) | Create a post with images |
+| GET | `/blogs/my-blog/{userEmail}?pageNum=0&pageSize=5` | A user's posts, filtered by visibility |
+| GET | `/users?pageNum=0&pageSize=5&searchText=&sortField=` | Search users |
+| GET | `/users/{userEmail}` | User profile |
+
+Updating a profile (`PATCH /users/{userEmail}`) and changing an avatar (`PATCH /users/avatar/{userEmail}`) are planned but not implemented yet.
+
+## Project structure
+
+```
+src/main/java/vn/ltdt/SocialNetwork
+├── config/         security, CORS, S3 client, constants
+├── controllers/    REST endpoints
+├── services/       business logic, JWT, S3 uploads
+├── repositories/   Spring Data JPA repositories
+├── models/         JPA entities (user, blog, comment, reaction, follow, image)
+├── dtos/           request and response objects
+└── exceptions/     custom exceptions and the global handler
+```
+
+## Running locally
+
+Requirements: JDK 17, MySQL, and an S3 bucket with an access key.
+
+1. Create a MySQL database, for example `social_network`.
+2. Create `src/main/resources/application.yaml` (it is git-ignored, so your secrets stay local):
+
+   ```yaml
+   spring:
+     datasource:
+       url: jdbc:mysql://localhost:3306/social_network
+       username: root
+       password: ${DB_PASSWORD}
+     jpa:
+       hibernate:
+         ddl-auto: update
+
+   app:
+     secretKey: ${JWT_SECRET}   # HS256 key, at least 32 characters
+
+   aws:
+     access-key: ${AWS_ACCESS_KEY}
+     secret-key: ${AWS_SECRET_KEY}
+     region: ap-southeast-1
+     bucket: your-bucket-name
+   ```
+
+3. Set `DB_PASSWORD`, `JWT_SECRET`, `AWS_ACCESS_KEY` and `AWS_SECRET_KEY` as environment variables, then run:
+
+   ```bash
+   ./mvnw spring-boot:run
+   ```
+
+CORS allows `http://localhost:3000` and `http://localhost:5173` for a local front-end.
